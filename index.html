@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Indo-European Language Family Tree</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #0a0a0f;
+  color: #e0e0e0;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}
+#graph { width: 100vw; height: 100vh; }
+svg { width: 100%; height: 100%; }
+
+.node circle {
+  stroke-width: 2px;
+  cursor: pointer;
+  transition: r 0.2s;
+}
+.node:hover circle { filter: brightness(1.3); }
+.node text {
+  font-size: 11px;
+  pointer-events: none;
+  text-shadow: 0 0 4px rgba(0,0,0,0.9), 0 0 8px rgba(0,0,0,0.7);
+}
+.link {
+  stroke-opacity: 0.4;
+  fill: none;
+}
+
+#legend {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  background: rgba(15,15,25,0.92);
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 13px;
+  z-index: 10;
+  backdrop-filter: blur(8px);
+}
+#legend h3 { margin-bottom: 10px; font-size: 14px; color: #aaa; }
+.legend-item { display: flex; align-items: center; margin: 6px 0; }
+.legend-dot {
+  width: 14px; height: 14px; border-radius: 50%;
+  margin-right: 8px; border: 2px solid rgba(255,255,255,0.3);
+  flex-shrink: 0;
+}
+
+#title {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+}
+#title h1 { font-size: 22px; font-weight: 600; color: #fff; }
+#title p { font-size: 12px; color: #666; margin-top: 4px; }
+
+#info-panel {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  background: rgba(15,15,25,0.92);
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 16px;
+  max-width: 420px;
+  font-size: 13px;
+  z-index: 10;
+  display: none;
+  backdrop-filter: blur(8px);
+  max-height: 60vh;
+  overflow-y: auto;
+}
+#info-panel h3 { color: #fff; margin-bottom: 6px; font-size: 16px; }
+#info-panel .status { font-size: 11px; margin-bottom: 8px; font-weight: 600; }
+#info-panel .detail { color: #bbb; line-height: 1.5; }
+#info-panel .speakers { color: #7aa; margin-top: 6px; font-size: 12px; }
+#info-panel .close {
+  position: absolute; top: 8px; right: 12px;
+  cursor: pointer; color: #666; font-size: 18px;
+}
+#info-panel .close:hover { color: #fff; }
+
+#controls {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 10;
+  display: flex;
+  gap: 8px;
+}
+#controls button {
+  background: rgba(15,15,25,0.9);
+  border: 1px solid #333;
+  color: #ccc;
+  padding: 8px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+#controls button:hover { border-color: #666; color: #fff; }
+
+#search {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+}
+#search input {
+  background: rgba(15,15,25,0.9);
+  border: 1px solid #333;
+  color: #e0e0e0;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-size: 13px;
+  width: 260px;
+  outline: none;
+}
+#search input:focus { border-color: #666; }
+#search input::placeholder { color: #555; }
+</style>
+</head>
+<body>
+
+<div id="title">
+  <h1>Indo-European Language Family</h1>
+  <p>~449 living languages, ~3.2 billion native speakers</p>
+</div>
+
+<div id="search">
+  <input type="text" placeholder="Search languages..." id="search-input">
+</div>
+
+<div id="legend">
+  <h3>Classification</h3>
+  <div class="legend-item"><div class="legend-dot" style="background:#b8860b"></div> Proto-language (reconstructed)</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#cd5c5c"></div> Extinct / Dead</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#5cb85c"></div> Living language</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#5bc0de"></div> Language group / branch</div>
+  <h3 style="margin-top:12px">Node Size</h3>
+  <p style="font-size:11px;color:#888">Larger = more speakers or sub-branches</p>
+  <h3 style="margin-top:12px">Controls</h3>
+  <p style="font-size:11px;color:#888">Click a node for details. Scroll to zoom. Drag to pan.</p>
+</div>
+
+<div id="info-panel">
+  <span class="close" onclick="document.getElementById('info-panel').style.display='none'">&times;</span>
+  <h3 id="info-name"></h3>
+  <div class="status" id="info-status"></div>
+  <div class="detail" id="info-detail"></div>
+  <div class="speakers" id="info-speakers"></div>
+</div>
+
+<div id="controls">
+  <button onclick="resetZoom()">Reset View</button>
+  <button onclick="toggleLabels()">Toggle Labels</button>
+</div>
+
+<div id="graph"></div>
+
+<script>
+// ============================================================
+// DATA: Indo-European language tree with metadata
+// ============================================================
+// status: proto | extinct | living | group
+// speakers: approximate native speakers (millions) or descriptive
+// detail: interesting linguistic/historical facts
+
+const languageData = {
+  nodes: [
+    // ROOT
+    { id: "PIE", name: "Proto-Indo-European", status: "proto", speakers: "Reconstructed, c. 4500-2500 BCE", detail: "The hypothetical common ancestor of all Indo-European languages, likely spoken in the Pontic-Caspian steppe (Yamnaya culture). Reconstructed through the comparative method by linguists since the 19th century. Had 8 grammatical cases, three genders, and a complex verb system with ablaut (vowel alternation).", size: 28 },
+
+    // ANATOLIAN
+    { id: "ANATOLIAN", name: "Anatolian", status: "group", detail: "The first branch to split from PIE (c. 3500 BCE). Earliest attested IE languages. Discovered in cuneiform tablets at Hattusa (modern Turkey). Provides crucial evidence for laryngeal theory.", size: 14 },
+    { id: "Hittite", name: "Hittite", status: "extinct", speakers: "Extinct c. 1180 BCE", detail: "Language of the Hittite Empire (c. 1600-1178 BCE). First IE language to be written down (cuneiform). Deciphered by Bedrich Hrozny in 1915. Preserved two of the three PIE laryngeal consonants, confirming a major theoretical prediction.", size: 8 },
+    { id: "Luwian", name: "Luwian", status: "extinct", speakers: "Extinct c. 600 BCE", detail: "Written in both cuneiform and hieroglyphic Luwian script. Widely spoken across Anatolia, possibly more than Hittite. May have been the language of Troy.", size: 6 },
+    { id: "Lycian", name: "Lycian", status: "extinct", detail: "Spoken in Lycia (SW Turkey). Known from about 180 inscriptions. Had a unique alphabet derived from Greek.", size: 4 },
+    { id: "Lydian", name: "Lydian", status: "extinct", detail: "Language of the kingdom of Croesus. Lydia invented coinage c. 600 BCE. Known from ~100 inscriptions.", size: 4 },
+    { id: "Carian", name: "Carian", status: "extinct", detail: "Known from inscriptions in Egypt and Caria (SW Turkey). Carian mercenaries served Egyptian pharaohs.", size: 4 },
+    { id: "Palaic", name: "Palaic", status: "extinct", detail: "Known only from Hittite cuneiform ritual texts. Very poorly attested.", size: 3 },
+    { id: "Pisidian", name: "Pisidian", status: "extinct", detail: "Known from only about 30 short inscriptions from Pisidia in southern Anatolia.", size: 3 },
+
+    // TOCHARIAN
+    { id: "TOCHARIAN", name: "Tocharian", status: "group", detail: "Discovered in Chinese Turkestan (Xinjiang) in early 1900s. Surprisingly, a centum language found far to the east, challenging the centum-satem geographic model. Written in a Brahmi-derived script.", size: 10 },
+    { id: "TocharianA", name: "Tocharian A (Agnean)", status: "extinct", speakers: "Extinct c. 800 CE", detail: "Also called East Tocharian. Used as a Buddhist literary language in the Turfan oasis. Preserved in monastery manuscripts.", size: 5 },
+    { id: "TocharianB", name: "Tocharian B (Kuchean)", status: "extinct", speakers: "Extinct c. 1000 CE", detail: "Also called West Tocharian. More widely attested than Tocharian A. Spoken in the kingdom of Kucha on the Silk Road.", size: 5 },
+
+    // HELLENIC
+    { id: "HELLENIC", name: "Hellenic", status: "group", detail: "Attested from c. 1450 BCE (Mycenaean Greek in Linear B). One of the best-documented language families in history.", size: 16 },
+    { id: "Mycenaean", name: "Mycenaean Greek", status: "extinct", speakers: "c. 1600-1100 BCE", detail: "Earliest attested form of Greek. Written in Linear B syllabary, deciphered by Michael Ventris in 1952. Used for palace administration in Mycenae, Pylos, Knossos.", size: 6 },
+    { id: "DORIAN", name: "Doric", status: "group", detail: "Dialect group of ancient Greek spoken in the Peloponnese, Crete, and colonies like Syracuse.", size: 6 },
+    { id: "Doric", name: "Doric", status: "extinct", detail: "Spoken in Sparta, Corinth, Argos. Known for retaining the long 'a' sound where Attic-Ionic shifted to 'e'.", size: 4 },
+    { id: "NWGreek", name: "Northwest Greek", status: "extinct", detail: "Spoken in Aetolia, Phocis, Locris. Closely related to Doric.", size: 3 },
+    { id: "Tsakonian", name: "Tsakonian", status: "living", speakers: "~200 speakers", detail: "The sole living descendant of Doric Greek, spoken in the eastern Peloponnese. Not mutually intelligible with Modern Greek. Critically endangered.", size: 4 },
+    { id: "AtticIonic", name: "Attic-Ionic", status: "group", detail: "The prestige dialects of ancient Greece. Attic was the dialect of Athens; Ionic was spoken in Ionia and the Aegean islands.", size: 8 },
+    { id: "Attic", name: "Attic", status: "extinct", detail: "The dialect of Athens. Language of Plato, Sophocles, Thucydides. Basis for Koine Greek.", size: 5 },
+    { id: "Ionic", name: "Ionic", status: "extinct", detail: "Dialect of Homer's Iliad and Odyssey, and Herodotus' Histories.", size: 5 },
+    { id: "ClassicalGreek", name: "Classical Greek", status: "extinct", detail: "Standardized literary form based primarily on Attic. Language of philosophy, drama, historiography, and science.", size: 6 },
+    { id: "KoineGreek", name: "Koine Greek", status: "extinct", detail: "The 'common' Greek that spread with Alexander's conquests. Language of the New Testament and Septuagint. Lingua franca of the eastern Mediterranean for centuries.", size: 7 },
+    { id: "AEOLIC", name: "Aeolic", status: "group", detail: "Dialect group including Lesbian (Sappho's dialect), Boeotian, and Thessalian.", size: 6 },
+    { id: "Aegean", name: "Aegean", status: "extinct", detail: "Aeolic dialect of the Aegean islands.", size: 3 },
+    { id: "Boeotian", name: "Boeotian", status: "extinct", detail: "Aeolic dialect of Boeotia (Thebes). Known from inscriptions and Aristophanes' parodies.", size: 3 },
+    { id: "Thessalian", name: "Thessalian", status: "extinct", detail: "Aeolic dialect of Thessaly, northern Greece.", size: 3 },
+    { id: "ACHAEAN", name: "Achaean (Arcadocypriot)", status: "group", detail: "Archaic dialect group preserving features close to Mycenaean Greek.", size: 5 },
+    { id: "Arcado", name: "Arcadian", status: "extinct", detail: "Spoken in the mountainous interior of the Peloponnese. Preserved archaic features due to geographic isolation.", size: 3 },
+    { id: "Cypriot", name: "Cypriot Greek", status: "extinct", detail: "Written in the Cypriot syllabary until the 3rd century BCE. Related to Arcadian.", size: 4 },
+    { id: "EpicGreek", name: "Epic/Homeric Greek", status: "extinct", detail: "Artificial literary dialect blending Ionic and Aeolic features. Used for epic poetry (Homer, Hesiod). Never a spoken language.", size: 5 },
+    { id: "Greek", name: "Modern Greek", status: "living", speakers: "~13.5 million", detail: "Descended from Koine Greek through Medieval/Byzantine Greek. Two registers: Demotic (vernacular, now standard) and Katharevousa (archaizing, official until 1976). One of the longest-documented language histories in the world.", size: 12 },
+
+    // ITALIC
+    { id: "ITALIC", name: "Italic", status: "group", detail: "Originally spoken in the Italian peninsula. Latin's dominance led to the extinction of all other Italic languages but gave rise to the vast Romance family.", size: 16 },
+    { id: "LATINO_FALISCAN", name: "Latino-Faliscan", status: "group", detail: "Branch including Latin and its close relative Faliscan.", size: 8 },
+    { id: "Faliscan", name: "Faliscan", status: "extinct", detail: "Spoken in Falerii (modern Civita Castellana). Closest relative of Latin. Extinct by 2nd century BCE after Roman conquest.", size: 4 },
+    { id: "Latin", name: "Latin", status: "extinct", detail: "Language of Rome. Evolved from a local dialect of Latium to the lingua franca of the Roman Empire. Classical Latin was the literary standard; Vulgar Latin (spoken varieties) gave rise to Romance languages.", size: 14 },
+    { id: "ClassicalLatin", name: "Classical Latin", status: "extinct", detail: "Literary standard of Cicero, Virgil, Caesar. Taught in schools for centuries. Still used by the Vatican.", size: 6 },
+    { id: "VulgarLatin", name: "Vulgar Latin", status: "extinct", detail: "Umbrella term for spoken varieties of Latin across the Roman Empire. Regional divergence produced the Romance languages. Not 'vulgar' in the modern sense — vulgaris meant 'of the common people'.", size: 8 },
+    { id: "EcclesiasticalLatin", name: "Ecclesiastical Latin", status: "extinct", detail: "Church Latin — still used in Vatican liturgy and documents. Pronunciation differs from Classical Latin (e.g., 'c' before 'e/i' is /tʃ/ not /k/).", size: 5 },
+    { id: "SABELLIC", name: "Sabellic", status: "group", detail: "Branch of Italic languages spoken by the Sabellian peoples of central and southern Italy.", size: 6 },
+    { id: "Oscan", name: "Oscan", status: "extinct", detail: "Second most widely spoken Italic language after Latin. Spoken by Samnites, Campanians. Known from the Tabula Bantina and Pompeii inscriptions.", size: 5 },
+    { id: "Umbrian", name: "Umbrian", status: "extinct", detail: "Known primarily from the Iguvine Tables — the longest Italic text other than Latin. Ritual/religious texts from Gubbio.", size: 4 },
+
+    // ROMANCE
+    { id: "ROMANCE", name: "Romance", status: "group", detail: "Descended from Vulgar Latin. ~920 million native speakers total. Diverged c. 6th-9th centuries CE as the Roman Empire fragmented. Earliest texts: Strasbourg Oaths (842 CE, Old French).", size: 18 },
+    { id: "ITALO_DALMATIAN", name: "Italo-Dalmatian", status: "group", detail: "Romance branch of the Italian peninsula and the eastern Adriatic coast.", size: 8 },
+    { id: "Italian", name: "Italian", status: "living", speakers: "~67 million", detail: "Based on the Tuscan/Florentine dialect, elevated by Dante, Petrarch, and Boccaccio. Standard Italian was a literary language before becoming widely spoken — many Italians spoke only local dialects until the 20th century (TV unified pronunciation).", size: 13 },
+    { id: "Neapolitan", name: "Neapolitan", status: "living", speakers: "~5.7 million", detail: "Not a dialect of Italian but a separate Romance language. Rich literary tradition. UNESCO lists it as vulnerable.", size: 7 },
+    { id: "Sicilian", name: "Sicilian", status: "living", speakers: "~5 million", detail: "Host of the earliest literary tradition in any Romance language (Sicilian School, 13th century). Influenced Italian poetic tradition.", size: 7 },
+    { id: "Dalmatian", name: "Dalmatian", status: "extinct", speakers: "Last speaker died 1898", detail: "Tuone Udaina, the last speaker, was killed in an explosion in 1898 on the island of Krk (Veglia). Known mainly from his interviews with linguist Matteo Bartoli.", size: 5 },
+    { id: "Corsican", name: "Corsican", status: "living", speakers: "~150,000", detail: "Closely related to Tuscan Italian. Official language of Corsica alongside French. Influenced by centuries of Genoese then French rule.", size: 5 },
+    { id: "Sardinian", name: "Sardinian", status: "living", speakers: "~1 million", detail: "Often considered the most conservative Romance language — closest to Latin in many features. Retains Latin /k/ before front vowels (e.g., Latin 'centum' → Sardinian 'kentu').", size: 7 },
+    { id: "EASTERN_ROMANCE", name: "Eastern Romance", status: "group", detail: "Romance languages east of the Jireček Line — the boundary between Latin and Greek influence in the Balkans.", size: 7 },
+    { id: "Romanian", name: "Romanian", status: "living", speakers: "~24 million", detail: "The only Romance language in Eastern Europe. Preserved Latin case system (nominative-accusative vs. genitive-dative). Heavy Slavic influence in vocabulary (~15%). Has a definite article suffixed to the noun (unique among Romance).", size: 11 },
+    { id: "Aromanian", name: "Aromanian", status: "living", speakers: "~250,000", detail: "Spoken by Vlach communities in Greece, Albania, North Macedonia. No standard orthography. UNESCO endangered.", size: 5 },
+    { id: "GALLO_IBERIAN", name: "Western Romance", status: "group", detail: "The western branch of Romance, including Gallo-Romance and Ibero-Romance sub-branches.", size: 10 },
+    { id: "French", name: "French", status: "living", speakers: "~80 million native, ~310 million total", detail: "Most divergent major Romance language from Latin, due to heavy Frankish (Germanic) superstrate influence. Lost most final syllables and underwent massive vowel changes. Global lingua franca of diplomacy until the 20th century. Official in 29 countries.", size: 14 },
+    { id: "Occitan", name: "Occitan", status: "living", speakers: "~100,000 fluent", detail: "Language of the medieval troubadours — invented courtly love poetry. Once dominant in southern France. Severely declined since the French Revolution's linguistic centralization. Also called Provençal (though that's technically one dialect).", size: 6 },
+    { id: "Catalan", name: "Catalan", status: "living", speakers: "~10 million", detail: "Closer to Occitan than to Spanish. Official in Catalonia, Valencia, Balearic Islands, Andorra. Symbol of Catalan national identity — suppressed under Franco, revived since 1975.", size: 9 },
+    { id: "Spanish", name: "Spanish", status: "living", speakers: "~475 million native, ~590 million total", detail: "Second most spoken native language in the world (after Mandarin). Originated in Castile — hence 'Castellano'. Spread globally via colonization. Remarkably uniform across its range. The /θ/ sound (as in 'Barcelona') is only in Peninsular Spanish.", size: 16 },
+    { id: "Portuguese", name: "Portuguese", status: "living", speakers: "~260 million", detail: "6th most spoken language globally. Brazilian Portuguese diverged significantly in phonology (nasal vowels, vowel reduction). Galician-Portuguese was a single language until the 14th century. Major language of Africa (Mozambique, Angola, Guinea-Bissau).", size: 14 },
+    { id: "Galician", name: "Galician", status: "living", speakers: "~2.4 million", detail: "Sister language to Portuguese. Medieval Galician-Portuguese was the language of lyric poetry in Iberia. Political separation from Portugal led to divergence and Spanish influence.", size: 7 },
+    { id: "Romansh", name: "Romansh", status: "living", speakers: "~40,000", detail: "One of four national languages of Switzerland. Spoken in the canton of Graubünden. Five written varieties unified under 'Rumantsch Grischun' in 1982.", size: 5 },
+
+    // CELTIC
+    { id: "CELTIC", name: "Celtic", status: "group", detail: "Once spoken across much of Europe — from Ireland to Turkey (Galatia). Massively contracted due to Roman and later English/French expansion. Two surviving branches: Goidelic and Brythonic.", size: 14 },
+    { id: "CONTINENTAL_CELTIC", name: "Continental Celtic", status: "group", detail: "Celtic languages of mainland Europe. All extinct. Known mainly from inscriptions and classical sources.", size: 7 },
+    { id: "Gaulish", name: "Gaulish", status: "extinct", detail: "Language of the Gauls (modern France, Belgium, northern Italy). Replaced by Latin after Roman conquest. Known from ~800 inscriptions. Gave French words like 'chemin' (road), 'char' (cart).", size: 6 },
+    { id: "Celtiberian", name: "Celtiberian", status: "extinct", detail: "Celtic language of central Spain. Written in Iberian script. Known from the Botorrita bronzes.", size: 4 },
+    { id: "Galatian", name: "Galatian", status: "extinct", detail: "Celtic language brought to Anatolia (modern Turkey) by migrating Gauls in 278 BCE. Saint Paul's Epistle to the Galatians addressed these Celtic speakers.", size: 4 },
+    { id: "Lepontic", name: "Lepontic", status: "extinct", detail: "Earliest attested Celtic language (6th century BCE). Written in a North Italic alphabet in the Alpine region.", size: 4 },
+    { id: "Noric", name: "Noric", status: "extinct", detail: "Fragmentarily attested Celtic language from the eastern Alps (modern Austria).", size: 3 },
+    { id: "GOIDELIC", name: "Goidelic (Q-Celtic)", status: "group", detail: "The 'Q-Celtic' branch — retained PIE *kʷ as /k/ (Irish 'ceathair' = four). Spread from Ireland to Scotland and the Isle of Man.", size: 8 },
+    { id: "Irish", name: "Irish (Gaeilge)", status: "living", speakers: "~1.7 million (80,000 daily)", detail: "First official language of Ireland. Rich medieval literary tradition (oldest vernacular literature in Western Europe after Greek and Latin). Declined severely under English rule; revival efforts since independence (1922). Gaeltacht regions preserve native-speaker communities.", size: 9 },
+    { id: "ScottishGaelic", name: "Scottish Gaelic", status: "living", speakers: "~57,000", detail: "Brought from Ireland to Scotland c. 4th-5th century CE (Dál Riata). Once dominant in Scotland; now mainly in the Highlands and Outer Hebrides. BBC Alba provides Gaelic TV.", size: 6 },
+    { id: "Manx", name: "Manx", status: "living", speakers: "~1,800 (revived)", detail: "Last native speaker (Ned Maddrell) died in 1974. Successfully revived — now taught in schools on the Isle of Man. One of the best examples of language revitalization.", size: 5 },
+    { id: "BRYTHONIC", name: "Brythonic (P-Celtic)", status: "group", detail: "The 'P-Celtic' branch — shifted PIE *kʷ to /p/ (Welsh 'pedwar' = four). Originally dominant in Britain; pushed to the fringes by Anglo-Saxon expansion.", size: 8 },
+    { id: "Welsh", name: "Welsh (Cymraeg)", status: "living", speakers: "~880,000", detail: "Most successful Celtic language by speaker count. Has official status in Wales. Mutation system is famously complex (e.g., 'Cymru' → 'yng Nghymru' = 'in Wales'). The word 'penguin' may come from Welsh 'pen gwyn' (white head).", size: 9 },
+    { id: "Breton", name: "Breton", status: "living", speakers: "~210,000", detail: "Not descended from Gaulish — brought to Brittany by migrating Britons fleeing Anglo-Saxon invasion (5th-6th century). The only living Celtic language on the European continent.", size: 7 },
+    { id: "Cornish", name: "Cornish", status: "living", speakers: "~600 (revived)", detail: "Died as a community language c. 1800 (Dolly Pentreath, d. 1777, is traditionally cited as last speaker). Successfully revived in the 20th century. UNESCO upgraded from 'extinct' to 'critically endangered'.", size: 5 },
+    { id: "Cumbric", name: "Cumbric", status: "extinct", speakers: "Extinct c. 12th century", detail: "Brythonic language of northern England and southern Scotland. The word 'Cumberland' preserves its name. Survives in Welsh-like sheep-counting numerals still used by some English shepherds.", size: 4 },
+    { id: "Pictish", name: "Pictish", status: "extinct", detail: "Language of the Picts in Scotland. Debated whether it was Celtic at all. Known only from place names and a handful of inscriptions (Ogham and Latin script).", size: 4 },
+
+    // GERMANIC
+    { id: "GERMANIC", name: "Germanic", status: "group", detail: "~530 million native speakers total. Underwent Grimm's Law (systematic consonant shift: p→f, t→θ, k→h) setting it apart from other IE branches. Jacob Grimm (of the Brothers Grimm) described this shift in 1822.", size: 18 },
+    { id: "EAST_GERMANIC", name: "East Germanic", status: "group", detail: "Entirely extinct. Spoken by Gothic and Vandalic peoples who migrated across the Roman Empire.", size: 6 },
+    { id: "Gothic", name: "Gothic", status: "extinct", speakers: "Extinct c. 6th century", detail: "Earliest well-documented Germanic language. The Wulfila Bible (c. 360 CE) — translation of the Bible into Gothic — is the primary source. Written in a unique alphabet created by Bishop Wulfila. Crimean Gothic survived until the 16th-18th century in Crimea.", size: 7 },
+    { id: "Vandalic", name: "Vandalic", status: "extinct", detail: "Language of the Vandals who sacked Rome (455 CE) and established a kingdom in North Africa. Very poorly attested — only a few words and names survive.", size: 3 },
+    { id: "Burgundian", name: "Burgundian", status: "extinct", detail: "Language of the Burgundians, an East Germanic tribe. Left traces in place names in Burgundy, France.", size: 3 },
+    { id: "NORTH_GERMANIC", name: "North Germanic", status: "group", detail: "The Scandinavian languages. Diverged from West Germanic c. 2nd century CE. Old Norse was relatively uniform until c. 1000 CE, then split into East and West Norse.", size: 12 },
+    { id: "OldNorse", name: "Old Norse", status: "extinct", speakers: "c. 700-1300 CE", detail: "Language of the Vikings and the Eddas. Written in runes (Elder and Younger Futhark) and later Latin script. Gave English hundreds of everyday words: 'they', 'their', 'them', 'sky', 'skin', 'egg', 'window', 'husband', 'law'.", size: 9 },
+    { id: "Icelandic", name: "Icelandic", status: "living", speakers: "~370,000", detail: "Most conservative North Germanic language — Icelanders can still read Old Norse sagas with moderate effort. Aggressively puristic: creates native words instead of borrowing (e.g., 'sími' for telephone, 'tölva' = number-prophetess = computer).", size: 8 },
+    { id: "Faroese", name: "Faroese", status: "living", speakers: "~72,000", detail: "Spoken in the Faroe Islands (Denmark). Written standard established in 1846 by V.U. Hammershaimb. More conservative than mainland Scandinavian but less than Icelandic.", size: 6 },
+    { id: "Norwegian", name: "Norwegian", status: "living", speakers: "~5.3 million", detail: "Uniquely has TWO written standards: Bokmål (based on Danish-influenced urban speech) and Nynorsk (based on rural Norwegian dialects, created by Ivar Aasen). Most Norwegians write Bokmål. Spoken dialects are often more similar to Swedish than to either written standard.", size: 11 },
+    { id: "Swedish", name: "Swedish", status: "living", speakers: "~10 million", detail: "Most spoken North Germanic language. Official in Sweden and Finland. Has a distinctive pitch accent system (like a simplified version of Chinese tones) that gives it its melodic quality.", size: 11 },
+    { id: "Danish", name: "Danish", status: "living", speakers: "~5.8 million", detail: "Underwent dramatic sound changes — massive vowel reduction and the 'stød' (glottal stop). Written Danish is close to Norwegian Bokmål, but spoken Danish is often unintelligible to Norwegians and Swedes (a running Scandinavian joke). Ruled Norway for 400 years.", size: 10 },
+    { id: "WEST_GERMANIC", name: "West Germanic", status: "group", detail: "The largest Germanic branch by far. Includes English, German, Dutch, and their relatives. Diverged from North Germanic c. 2nd century CE.", size: 14 },
+    { id: "ANGLO_FRISIAN", name: "Anglo-Frisian", status: "group", detail: "Shared innovations include 'brightening' of /a/ to /æ/ (Anglo-Frisian brightening). Frisian is English's closest living relative.", size: 10 },
+    { id: "OldEnglish", name: "Old English", status: "extinct", speakers: "c. 450-1100 CE", detail: "Brought to Britain by Angles, Saxons, and Jutes. A fully inflected language with 5 cases, 3 genders. Beowulf is the masterpiece. Almost unreadable to modern English speakers without training.", size: 7 },
+    { id: "MiddleEnglish", name: "Middle English", status: "extinct", speakers: "c. 1100-1500", detail: "Massively reshaped by Norman French — ~10,000 French words entered English. Lost most inflections. Chaucer's Canterbury Tales is the landmark text. The Great Vowel Shift began at the end of this period.", size: 6 },
+    { id: "English", name: "English", status: "living", speakers: "~380 million native, ~1.5 billion total", detail: "Most widely spoken language in human history by total speakers. Remarkably hybrid — Germanic grammar with massive Romance vocabulary (60%+ of words have Latin/French origins). Lost nearly all inflection. Spelling is infamously irregular due to the Great Vowel Shift occurring after spelling was standardized by printing.", size: 18 },
+    { id: "Scots", name: "Scots", status: "living", speakers: "~1.5 million", detail: "Descended from Northumbrian Old English. Whether it's a language or dialect of English is politically charged. Robert Burns wrote in Scots. Has its own Wikipedia with 70,000+ articles.", size: 7 },
+    { id: "Frisian", name: "West Frisian", status: "living", speakers: "~470,000", detail: "English's closest living relative. Famous demonstration: 'Butter, bread, and green cheese is good English and good Fries.' Official in the Dutch province of Friesland.", size: 6 },
+    { id: "NorthFrisian", name: "North Frisian", status: "living", speakers: "~10,000", detail: "Spoken on islands and the coast of Schleswig-Holstein, Germany. Actually comprises several mutually unintelligible dialects. Severely endangered.", size: 4 },
+    { id: "HIGH_GERMAN", name: "High German", status: "group", detail: "Distinguished by the High German consonant shift (p→pf/ff, t→ts/ss, k→kx/xx). 'High' refers to southern highlands geography.", size: 10 },
+    { id: "German", name: "German", status: "living", speakers: "~100 million", detail: "Most spoken native language in the EU. Famous for compound words of arbitrary length (Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz — 'beef labeling supervision task transfer law'). Three genders, four cases. Standard German (Hochdeutsch) based on Luther's Bible translation (1534).", size: 14 },
+    { id: "Yiddish", name: "Yiddish", status: "living", speakers: "~600,000", detail: "A High German language with heavy Hebrew, Aramaic, and Slavic elements. Written in Hebrew script. Once spoken by 11 million — devastated by the Holocaust. Surviving primarily in Hasidic communities. Gave English: chutzpah, schmuck, glitch, klutz.", size: 8 },
+    { id: "Luxembourgish", name: "Luxembourgish", status: "living", speakers: "~400,000", detail: "National language of Luxembourg. A Moselle Franconian dialect that gained language status. Official since 1984. Shows heavy French influence.", size: 6 },
+    { id: "LOW_GERMAN", name: "Low German / Low Franconian", status: "group", detail: "Did NOT undergo the High German consonant shift. 'Low' refers to the northern lowlands.", size: 8 },
+    { id: "Dutch", name: "Dutch", status: "living", speakers: "~25 million", detail: "Official in the Netherlands, Belgium (Flanders), Suriname, and Caribbean territories. Afrikaans evolved from 17th-century Dutch settlers' dialect. The Dutch Golden Age made it a language of science (Leeuwenhoek, Huygens).", size: 12 },
+    { id: "Afrikaans", name: "Afrikaans", status: "living", speakers: "~7.2 million", detail: "Evolved from Cape Dutch (17th c.) with Malay, Portuguese, Khoisan, and Bantu influences. Remarkably simplified grammar — no verb conjugation, no grammatical gender. One of the youngest standardized languages (1925). Politically complex due to apartheid associations.", size: 9 },
+    { id: "LowGerman", name: "Low German (Plattdüütsch)", status: "living", speakers: "~5 million", detail: "Was the lingua franca of the Hanseatic League (13th-17th c.). Heavily influenced Scandinavian languages. Declined when High German became the prestige standard after Luther's Bible.", size: 7 },
+
+    // BALTO-SLAVIC
+    { id: "BALTO_SLAVIC", name: "Balto-Slavic", status: "group", detail: "Controversial grouping — some linguists argue Baltic and Slavic developed shared features through contact rather than common descent. Combined: ~400 million speakers.", size: 16 },
+    { id: "BALTIC", name: "Baltic", status: "group", detail: "Extremely conservative — Lithuanian in particular preserves PIE features lost in almost all other branches. Once spread much farther east and south (Old Prussian territory extended into modern Poland/Russia).", size: 10 },
+    { id: "Lithuanian", name: "Lithuanian", status: "living", speakers: "~3 million", detail: "Often called the most archaic living IE language. 19th-century linguists could use it to illustrate PIE features. Retains PIE pitch accent, 7 cases, complex morphology. Antoine Meillet reportedly said a Lithuanian peasant could understand simple Sanskrit.", size: 9 },
+    { id: "Latvian", name: "Latvian", status: "living", speakers: "~1.5 million", detail: "More innovative than Lithuanian — lost some archaic features. Has a distinctive long/short vowel contrast and pitch accent system. The Latvian dainas (folk songs) number over 200,000 — one of the world's largest folklore collections.", size: 8 },
+    { id: "OldPrussian", name: "Old Prussian", status: "extinct", speakers: "Extinct c. early 18th century", detail: "The third Baltic language, now extinct. Wiped out by the Teutonic Knights' crusade and subsequent Germanization. Known from three catechisms and a vocabulary list. Modern revival attempts exist.", size: 6 },
+    { id: "SLAVIC", name: "Slavic", status: "group", detail: "~315 million native speakers. Remarkably homogeneous — all Slavic languages are more similar to each other than, say, English is to German. Rapid expansion from a small homeland (likely the Pripyat marshes) in the 6th-7th century CE.", size: 14 },
+    { id: "OCS", name: "Old Church Slavonic", status: "extinct", speakers: "c. 9th-11th century", detail: "Created by Saints Cyril and Methodius (863 CE) to translate the Bible for Slavic peoples. First literary Slavic language. Written in Glagolitic script (Cyrillic came later). Still used in Orthodox liturgy as Church Slavonic.", size: 7 },
+    { id: "EAST_SLAVIC", name: "East Slavic", status: "group", detail: "Diverged from a common Old East Slavic (language of Kievan Rus') after the Mongol invasion fragmented the region (13th century).", size: 10 },
+    { id: "Russian", name: "Russian", status: "living", speakers: "~258 million", detail: "Most spoken Slavic language. Cyrillic script. 6 cases, 3 genders, aspect system (perfective/imperfective) governs verb usage. Language of Tolstoy, Dostoevsky, Pushkin. Official or widely spoken across former Soviet Union.", size: 16 },
+    { id: "Ukrainian", name: "Ukrainian", status: "living", speakers: "~33 million", detail: "Not a 'dialect of Russian' — diverged from common East Slavic alongside Russian. Has its own Cyrillic variant (uses 'і', 'ї', 'є', 'ґ' not found in Russian). Soft, melodic phonology. Has been politically suppressed multiple times throughout history.", size: 11 },
+    { id: "Belarusian", name: "Belarusian", status: "living", speakers: "~5 million", detail: "Shares features with both Russian and Ukrainian. Severely endangered by Russian-language dominance — most Belarusians speak Russian daily. Two orthographic standards: official (Narkamaŭka) and traditional (Taraškievica).", size: 8 },
+    { id: "WEST_SLAVIC", name: "West Slavic", status: "group", detail: "Use Latin script (unlike East/South Slavic). Cultural orientation toward Western/Central Europe and the Catholic Church.", size: 10 },
+    { id: "Polish", name: "Polish", status: "living", speakers: "~45 million", detail: "Known for consonant clusters that intimidate learners (e.g., 'szcz', 'prz', 'chrz'). 7 cases. The digraph 'sz' = English 'sh', 'cz' = 'ch'. Large diaspora (Chicago has the largest Polish population outside Warsaw).", size: 12 },
+    { id: "Czech", name: "Czech", status: "living", speakers: "~10.7 million", detail: "Closely related to Slovak (largely mutually intelligible). Famous for the háček (ˇ) diacritical mark, invented by Jan Hus c. 1412. Has the unique phoneme /ř/ (raised alveolar trill) found in no other language — even Czech children struggle with it.", size: 10 },
+    { id: "Slovak", name: "Slovak", status: "living", speakers: "~5.2 million", detail: "Mutually intelligible with Czech (though this is declining among younger generations post-Czechoslovakia split). Acts as a 'bridge' language — partly intelligible to Poles, Czechs, and some South Slavic speakers.", size: 8 },
+    { id: "Sorbian", name: "Sorbian", status: "living", speakers: "~20,000", detail: "Two varieties: Upper and Lower Sorbian. Slavic language island in eastern Germany (Lusatia). Survived centuries of Germanization. Protected minority language. Upper Sorbian is close to Czech; Lower Sorbian is closer to Polish.", size: 5 },
+    { id: "Kashubian", name: "Kashubian", status: "living", speakers: "~100,000", detail: "Spoken in Pomerania (northern Poland). Debated whether it's a language or Polish dialect. Has its own literature and orthography. EU-recognized regional language.", size: 5 },
+    { id: "SOUTH_SLAVIC", name: "South Slavic", status: "group", detail: "Separated from West/East Slavic by non-Slavic speakers (Hungarians, Romanians) settling between them. Split into eastern (Bulgarian, Macedonian) and western (BCS, Slovenian) sub-branches.", size: 10 },
+    { id: "Bulgarian", name: "Bulgarian", status: "living", speakers: "~7 million", detail: "Unique among Slavic languages: LOST all case endings (like English losing Old English cases). Developed a definite article suffixed to nouns (like Romanian). Closest living language to Old Church Slavonic.", size: 9 },
+    { id: "Macedonian", name: "Macedonian", status: "living", speakers: "~2 million", detail: "Standardized in 1945. Closely related to Bulgarian — mutual intelligibility is high. Whether it's a separate language is politically charged (Bulgaria, Greece, and North Macedonia all have positions).", size: 7 },
+    { id: "BCMS", name: "Serbo-Croatian", status: "living", speakers: "~21 million", detail: "Linguistically ONE language with four political names: Serbian, Croatian, Bosnian, Montenegrin. Serbian uses Cyrillic (officially) or Latin; Croatian uses Latin only. Differences are mostly in vocabulary and are smaller than British vs. American English.", size: 12 },
+    { id: "Slovenian", name: "Slovenian", status: "living", speakers: "~2.5 million", detail: "Retains the dual grammatical number (singular, dual, plural) — lost by nearly all other IE languages. Enormous dialect diversity — 46+ dialects for 2 million speakers. Not mutually intelligible with Serbo-Croatian despite proximity.", size: 8 },
+
+    // INDO-IRANIAN
+    { id: "INDO_IRANIAN", name: "Indo-Iranian", status: "group", detail: "Largest IE branch by speaker count (~1.5 billion). United by the shared satem innovation and the merger of PIE *a/*e/*o into *a. Split into Indo-Aryan, Iranian, and Nuristani.", size: 18 },
+    { id: "INDO_ARYAN", name: "Indo-Aryan", status: "group", detail: "~800 million native speakers. Spread across South Asia. Descended from the language of the Vedic peoples who entered the Indian subcontinent c. 1500 BCE.", size: 16 },
+    { id: "VedicSanskrit", name: "Vedic Sanskrit", status: "extinct", speakers: "c. 1500-500 BCE", detail: "Language of the Rigveda, the oldest IE text (c. 1500-1200 BCE). More archaic than Classical Sanskrit — preserves features like the subjunctive mood and pitch accent.", size: 8 },
+    { id: "Sanskrit", name: "Classical Sanskrit", status: "extinct", detail: "Codified by Pāṇini's Aṣṭādhyāyī (c. 4th century BCE) — the most sophisticated grammar of any language in the ancient world (4,000 rules). Literary and scholarly language for 3,000 years. 'Sanskrit' means 'perfected/refined'. Not the ancestor of modern Indo-Aryan languages (those descend from Prakrits), but heavily influenced them.", size: 10 },
+    { id: "Pali", name: "Pali", status: "extinct", detail: "Language of the Theravāda Buddhist canon (Tipiṭaka). A Prakrit (Middle Indo-Aryan language). Still studied by Buddhist monks worldwide. Related to but not descended from Sanskrit.", size: 7 },
+    { id: "Hindi", name: "Hindi", status: "living", speakers: "~345 million native, ~600 million total", detail: "Standardized register of Hindustani written in Devanagari script. Along with Urdu, descended from the Khariboli dialect of Delhi. Draws literary vocabulary from Sanskrit. 4th most spoken language globally by native speakers.", size: 16 },
+    { id: "Urdu", name: "Urdu", status: "living", speakers: "~70 million native, ~230 million total", detail: "Standardized register of Hindustani written in Nastaliq (Perso-Arabic) script. Draws literary vocabulary from Persian and Arabic. Mutually intelligible with Hindi at the colloquial level — the distinction is largely political and religious (emerged after Partition in 1947).", size: 12 },
+    { id: "Bengali", name: "Bengali (Bangla)", status: "living", speakers: "~230 million", detail: "5th most spoken language in the world. Language of Rabindranath Tagore (Nobel Prize, 1913) who also composed the national anthems of both Bangladesh and India. Its script is one of the most beautiful in the world.", size: 14 },
+    { id: "Punjabi", name: "Punjabi", status: "living", speakers: "~150 million", detail: "10th most spoken language globally. Uniquely among IE languages, it is TONAL (3 tones developed from lost aspiration contrasts). Written in Gurmukhi (Sikhs/India) or Shahmukhi (Muslims/Pakistan).", size: 12 },
+    { id: "Marathi", name: "Marathi", status: "living", speakers: "~83 million", detail: "Third most spoken language in India. Written in Devanagari. Has a 3-gender system and rich case morphology. Medieval Marathi literature includes the devotional works of Sant Tukaram and Sant Dnyaneshwar.", size: 11 },
+    { id: "Gujarati", name: "Gujarati", status: "living", speakers: "~56 million", detail: "Native language of Mahatma Gandhi. Spoken in Gujarat state and by a large diaspora. Has its own script derived from Devanagari. The Parsi community (Zoroastrian refugees from Iran) adopted Gujarati.", size: 10 },
+    { id: "Nepali", name: "Nepali", status: "living", speakers: "~16 million", detail: "Official language of Nepal. Also called Gorkhali. A Pahari language related to Hindi but not mutually intelligible. Written in Devanagari.", size: 9 },
+    { id: "Sinhala", name: "Sinhala", status: "living", speakers: "~17 million", detail: "Indo-Aryan language of Sri Lanka — geographically isolated from the subcontinent, surrounded by Dravidian languages. Has unique features not found in other Indo-Aryan languages. Beautiful round script evolved to not tear palm-leaf manuscripts.", size: 9 },
+    { id: "Romani", name: "Romani", status: "living", speakers: "~3.5 million", detail: "Language of the Romani people. Originated in northern India (closest to Punjabi/Hindi). Carries linguistic evidence of the Romani migration through Persia, Armenia, and the Byzantine Empire — vocabulary layers from each stop.", size: 8 },
+    { id: "Kashmiri", name: "Kashmiri", status: "living", speakers: "~7 million", detail: "Dardic language of the Kashmir Valley. One of the few Indo-Aryan languages with a V2 (verb-second) word order, possibly from a Tibeto-Burman substrate.", size: 7 },
+    { id: "Assamese", name: "Assamese", status: "living", speakers: "~15 million", detail: "Easternmost major Indo-Aryan language. Spoken in Assam (northeastern India). Close to Bengali but distinct. Has unique phonological features.", size: 8 },
+    { id: "Odia", name: "Odia (Oriya)", status: "living", speakers: "~35 million", detail: "One of India's classical languages. Spoken in Odisha. Has a distinctive rounded script. Rich literary tradition dating to the 14th century.", size: 9 },
+    { id: "Sindhi", name: "Sindhi", status: "living", speakers: "~30 million", detail: "Spoken in Sindh (Pakistan) and by diaspora in India. Written in Arabic script (Pakistan) or Devanagari (India). Has implosive consonants rare in IE languages.", size: 8 },
+
+    // IRANIAN
+    { id: "IRANIAN", name: "Iranian", status: "group", detail: "~150 million speakers across a vast area from Turkey to western China. Three periods: Old Iranian (Avestan, Old Persian), Middle Iranian (Pahlavi, Sogdian), Modern Iranian (Persian, Kurdish, Pashto).", size: 14 },
+    { id: "Avestan", name: "Avestan", status: "extinct", detail: "Sacred language of Zoroastrianism. The Avesta (Zoroastrian scripture) was composed in this language. Two forms: Old Avestan (Gathas of Zarathustra, c. 1500-1000 BCE) and Young Avestan.", size: 7 },
+    { id: "OldPersian", name: "Old Persian", status: "extinct", speakers: "c. 525-300 BCE", detail: "Language of the Achaemenid Empire (Cyrus, Darius, Xerxes). Known from cuneiform inscriptions at Behistun, Persepolis. Decipherment of Behistun inscription unlocked cuneiform.", size: 6 },
+    { id: "MiddlePersian", name: "Middle Persian (Pahlavi)", status: "extinct", detail: "Language of the Sasanian Empire (224-651 CE). Bridge between Old and Modern Persian. Written in Pahlavi script (notoriously ambiguous — many letters look identical).", size: 6 },
+    { id: "Persian", name: "Persian (Farsi)", status: "living", speakers: "~110 million total", detail: "Called Farsi in Iran, Dari in Afghanistan, Tajik in Tajikistan (written in Cyrillic). Rich literary tradition — Ferdowsi, Hafez, Rumi, Omar Khayyam. Despite 1,400 years of Arabic influence, core grammar remains Iranian. Relatively simple grammar — no gender, no cases.", size: 13 },
+    { id: "Pashto", name: "Pashto", status: "living", speakers: "~50 million", detail: "Official language of Afghanistan alongside Dari. Spoken in Pashtun regions of Afghanistan and Pakistan. Has a unique phoneme inventory and split-ergative case system. Literary tradition from the 16th century.", size: 10 },
+    { id: "Kurdish", name: "Kurdish", status: "living", speakers: "~30 million", detail: "Actually a group of related languages: Kurmanji (Northern), Sorani (Central), Southern Kurdish. Written in Latin (Turkey), Arabic (Iraq/Iran), or Cyrillic (former USSR). No unified standard. Largest language without a nation-state.", size: 10 },
+    { id: "Balochi", name: "Balochi", status: "living", speakers: "~8 million", detail: "Northwestern Iranian language spoken in Balochistan (Pakistan, Iran, Afghanistan). Preserves archaic features. Rich oral poetic tradition.", size: 7 },
+    { id: "Ossetian", name: "Ossetian", status: "living", speakers: "~570,000", detail: "Descended from the language of the Alans/Scythians — last living descendant of the Scythian languages. Spoken in North and South Ossetia (Caucasus). Uniquely among Iranian languages, has developed a case system.", size: 7 },
+    { id: "Sogdian", name: "Sogdian", status: "extinct", detail: "Lingua franca of the Silk Road (c. 4th-10th century). Sogdian merchants spread Buddhism and Manichaeism across Central Asia. Sogdian script is the ancestor of Mongolian and Manchu scripts.", size: 6 },
+
+    // NURISTANI
+    { id: "NURISTANI", name: "Nuristani", status: "group", detail: "Small branch spoken in Nuristan, Afghanistan. Sometimes classified with Indo-Aryan or Iranian, but now usually treated as a third branch of Indo-Iranian. Spoken by about 130,000 people.", size: 6 },
+    { id: "Kamkata", name: "Kamkata-vari", status: "living", speakers: "~40,000", detail: "Largest Nuristani language. Spoken in the Bashgal valley. Also called Kati.", size: 4 },
+
+    // ARMENIAN
+    { id: "ARMENIAN", name: "Armenian", status: "group", detail: "An independent branch of IE — not closely related to any other branch. Originally misclassified as Iranian by scholars until Heinrich Hübschmann proved it was a separate branch (1875).", size: 10 },
+    { id: "Armenian", name: "Armenian", status: "living", speakers: "~6 million", detail: "Two standard forms: Eastern (Armenia) and Western (diaspora, originally Ottoman Empire). The Armenian alphabet was created by Mesrop Mashtots in 405 CE — one of the most distinctive alphabets in the world. Heavy Iranian and later Turkish borrowings. Classical Armenian (Grabar) is still used in the Armenian Church.", size: 10 },
+
+    // ALBANIAN
+    { id: "ALBANIAN", name: "Albanian", status: "group", detail: "Independent IE branch. Ancestry is debated — possibly descended from Illyrian, Thracian, or Dacian (or a combination). Very difficult to trace historically due to late attestation (15th century).", size: 8 },
+    { id: "Albanian", name: "Albanian", status: "living", speakers: "~7.5 million", detail: "Two main dialect groups: Gheg (north) and Tosk (south). Standard Albanian is based on Tosk. Despite centuries of Ottoman rule, retained its IE identity. Massive loanwords from Latin (directly, not through Romance), Greek, Turkish, and Slavic — but core vocabulary is original.", size: 9 },
+
+    // GREEK (already covered in HELLENIC)
+
+    // INDO-ARYAN extras
+    { id: "DARDIC", name: "Dardic", status: "group", detail: "Northwestern Indo-Aryan languages of Pakistan, Afghanistan, and Kashmir. Sometimes treated as a separate branch, now usually classified within Indo-Aryan.", size: 6 },
+    { id: "Shina", name: "Shina", status: "living", speakers: "~720,000", detail: "Dardic language of Gilgit-Baltistan (Pakistan). Tonal language with 3-4 tones.", size: 5 },
+    { id: "Khowar", name: "Khowar", status: "living", speakers: "~290,000", detail: "Dardic language of Chitral valley, Pakistan. Also called Chitrali.", size: 4 },
+
+    // ADDITIONAL INTERESTING ONES
+    { id: "Dhivehi", name: "Dhivehi (Maldivian)", status: "living", speakers: "~340,000", detail: "Language of the Maldives. Descended from Sinhala (both came from a Prakrit). Written in Thaana script (unique — reads right to left, derived from Arabic numerals). Most isolated Indo-Aryan language.", size: 6 },
+    { id: "Hittite_note", name: "Proto-Anatolian", status: "proto", detail: "Hypothetical ancestor of all Anatolian languages. May have split from PIE as early as 4000 BCE — before any other branch.", size: 6 },
+  ],
+  links: [
+    // PIE to major branches
+    { source: "PIE", target: "ANATOLIAN" },
+    { source: "PIE", target: "TOCHARIAN" },
+    { source: "PIE", target: "HELLENIC" },
+    { source: "PIE", target: "ITALIC" },
+    { source: "PIE", target: "CELTIC" },
+    { source: "PIE", target: "GERMANIC" },
+    { source: "PIE", target: "BALTO_SLAVIC" },
+    { source: "PIE", target: "INDO_IRANIAN" },
+    { source: "PIE", target: "ARMENIAN" },
+    { source: "PIE", target: "ALBANIAN" },
+
+    // Anatolian
+    { source: "Hittite_note", target: "ANATOLIAN" },
+    { source: "ANATOLIAN", target: "Hittite" },
+    { source: "ANATOLIAN", target: "Luwian" },
+    { source: "ANATOLIAN", target: "Lycian" },
+    { source: "ANATOLIAN", target: "Lydian" },
+    { source: "ANATOLIAN", target: "Carian" },
+    { source: "ANATOLIAN", target: "Palaic" },
+    { source: "ANATOLIAN", target: "Pisidian" },
+
+    // Tocharian
+    { source: "TOCHARIAN", target: "TocharianA" },
+    { source: "TOCHARIAN", target: "TocharianB" },
+
+    // Hellenic
+    { source: "HELLENIC", target: "Mycenaean" },
+    { source: "HELLENIC", target: "DORIAN" },
+    { source: "HELLENIC", target: "AtticIonic" },
+    { source: "HELLENIC", target: "AEOLIC" },
+    { source: "HELLENIC", target: "ACHAEAN" },
+    { source: "DORIAN", target: "Doric" },
+    { source: "DORIAN", target: "NWGreek" },
+    { source: "DORIAN", target: "Tsakonian" },
+    { source: "AtticIonic", target: "Attic" },
+    { source: "AtticIonic", target: "Ionic" },
+    { source: "AtticIonic", target: "ClassicalGreek" },
+    { source: "AtticIonic", target: "KoineGreek" },
+    { source: "AEOLIC", target: "Aegean" },
+    { source: "AEOLIC", target: "Boeotian" },
+    { source: "AEOLIC", target: "Thessalian" },
+    { source: "ACHAEAN", target: "Arcado" },
+    { source: "ACHAEAN", target: "Cypriot" },
+    { source: "HELLENIC", target: "EpicGreek" },
+    { source: "KoineGreek", target: "Greek" },
+
+    // Italic
+    { source: "ITALIC", target: "LATINO_FALISCAN" },
+    { source: "ITALIC", target: "SABELLIC" },
+    { source: "LATINO_FALISCAN", target: "Faliscan" },
+    { source: "LATINO_FALISCAN", target: "Latin" },
+    { source: "Latin", target: "ClassicalLatin" },
+    { source: "Latin", target: "VulgarLatin" },
+    { source: "Latin", target: "EcclesiasticalLatin" },
+    { source: "SABELLIC", target: "Oscan" },
+    { source: "SABELLIC", target: "Umbrian" },
+    { source: "VulgarLatin", target: "ROMANCE" },
+
+    // Romance
+    { source: "ROMANCE", target: "ITALO_DALMATIAN" },
+    { source: "ROMANCE", target: "EASTERN_ROMANCE" },
+    { source: "ROMANCE", target: "GALLO_IBERIAN" },
+    { source: "ROMANCE", target: "Sardinian" },
+    { source: "ITALO_DALMATIAN", target: "Italian" },
+    { source: "ITALO_DALMATIAN", target: "Neapolitan" },
+    { source: "ITALO_DALMATIAN", target: "Sicilian" },
+    { source: "ITALO_DALMATIAN", target: "Dalmatian" },
+    { source: "ITALO_DALMATIAN", target: "Corsican" },
+    { source: "EASTERN_ROMANCE", target: "Romanian" },
+    { source: "EASTERN_ROMANCE", target: "Aromanian" },
+    { source: "GALLO_IBERIAN", target: "French" },
+    { source: "GALLO_IBERIAN", target: "Occitan" },
+    { source: "GALLO_IBERIAN", target: "Catalan" },
+    { source: "GALLO_IBERIAN", target: "Spanish" },
+    { source: "GALLO_IBERIAN", target: "Portuguese" },
+    { source: "GALLO_IBERIAN", target: "Galician" },
+    { source: "GALLO_IBERIAN", target: "Romansh" },
+
+    // Celtic
+    { source: "CELTIC", target: "CONTINENTAL_CELTIC" },
+    { source: "CELTIC", target: "GOIDELIC" },
+    { source: "CELTIC", target: "BRYTHONIC" },
+    { source: "CONTINENTAL_CELTIC", target: "Gaulish" },
+    { source: "CONTINENTAL_CELTIC", target: "Celtiberian" },
+    { source: "CONTINENTAL_CELTIC", target: "Galatian" },
+    { source: "CONTINENTAL_CELTIC", target: "Lepontic" },
+    { source: "CONTINENTAL_CELTIC", target: "Noric" },
+    { source: "GOIDELIC", target: "Irish" },
+    { source: "GOIDELIC", target: "ScottishGaelic" },
+    { source: "GOIDELIC", target: "Manx" },
+    { source: "BRYTHONIC", target: "Welsh" },
+    { source: "BRYTHONIC", target: "Breton" },
+    { source: "BRYTHONIC", target: "Cornish" },
+    { source: "BRYTHONIC", target: "Cumbric" },
+    { source: "BRYTHONIC", target: "Pictish" },
+
+    // Germanic
+    { source: "GERMANIC", target: "EAST_GERMANIC" },
+    { source: "GERMANIC", target: "NORTH_GERMANIC" },
+    { source: "GERMANIC", target: "WEST_GERMANIC" },
+    { source: "EAST_GERMANIC", target: "Gothic" },
+    { source: "EAST_GERMANIC", target: "Vandalic" },
+    { source: "EAST_GERMANIC", target: "Burgundian" },
+    { source: "NORTH_GERMANIC", target: "OldNorse" },
+    { source: "OldNorse", target: "Icelandic" },
+    { source: "OldNorse", target: "Faroese" },
+    { source: "OldNorse", target: "Norwegian" },
+    { source: "OldNorse", target: "Swedish" },
+    { source: "OldNorse", target: "Danish" },
+    { source: "WEST_GERMANIC", target: "ANGLO_FRISIAN" },
+    { source: "WEST_GERMANIC", target: "HIGH_GERMAN" },
+    { source: "WEST_GERMANIC", target: "LOW_GERMAN" },
+    { source: "ANGLO_FRISIAN", target: "OldEnglish" },
+    { source: "OldEnglish", target: "MiddleEnglish" },
+    { source: "MiddleEnglish", target: "English" },
+    { source: "MiddleEnglish", target: "Scots" },
+    { source: "ANGLO_FRISIAN", target: "Frisian" },
+    { source: "ANGLO_FRISIAN", target: "NorthFrisian" },
+    { source: "HIGH_GERMAN", target: "German" },
+    { source: "HIGH_GERMAN", target: "Yiddish" },
+    { source: "HIGH_GERMAN", target: "Luxembourgish" },
+    { source: "LOW_GERMAN", target: "Dutch" },
+    { source: "LOW_GERMAN", target: "LowGerman" },
+    { source: "Dutch", target: "Afrikaans" },
+
+    // Balto-Slavic
+    { source: "BALTO_SLAVIC", target: "BALTIC" },
+    { source: "BALTO_SLAVIC", target: "SLAVIC" },
+    { source: "BALTIC", target: "Lithuanian" },
+    { source: "BALTIC", target: "Latvian" },
+    { source: "BALTIC", target: "OldPrussian" },
+    { source: "SLAVIC", target: "OCS" },
+    { source: "SLAVIC", target: "EAST_SLAVIC" },
+    { source: "SLAVIC", target: "WEST_SLAVIC" },
+    { source: "SLAVIC", target: "SOUTH_SLAVIC" },
+    { source: "EAST_SLAVIC", target: "Russian" },
+    { source: "EAST_SLAVIC", target: "Ukrainian" },
+    { source: "EAST_SLAVIC", target: "Belarusian" },
+    { source: "WEST_SLAVIC", target: "Polish" },
+    { source: "WEST_SLAVIC", target: "Czech" },
+    { source: "WEST_SLAVIC", target: "Slovak" },
+    { source: "WEST_SLAVIC", target: "Sorbian" },
+    { source: "WEST_SLAVIC", target: "Kashubian" },
+    { source: "SOUTH_SLAVIC", target: "Bulgarian" },
+    { source: "SOUTH_SLAVIC", target: "Macedonian" },
+    { source: "SOUTH_SLAVIC", target: "BCMS" },
+    { source: "SOUTH_SLAVIC", target: "Slovenian" },
+
+    // Indo-Iranian
+    { source: "INDO_IRANIAN", target: "INDO_ARYAN" },
+    { source: "INDO_IRANIAN", target: "IRANIAN" },
+    { source: "INDO_IRANIAN", target: "NURISTANI" },
+    { source: "INDO_ARYAN", target: "VedicSanskrit" },
+    { source: "VedicSanskrit", target: "Sanskrit" },
+    { source: "INDO_ARYAN", target: "Pali" },
+    { source: "INDO_ARYAN", target: "DARDIC" },
+    { source: "INDO_ARYAN", target: "Hindi" },
+    { source: "INDO_ARYAN", target: "Urdu" },
+    { source: "INDO_ARYAN", target: "Bengali" },
+    { source: "INDO_ARYAN", target: "Punjabi" },
+    { source: "INDO_ARYAN", target: "Marathi" },
+    { source: "INDO_ARYAN", target: "Gujarati" },
+    { source: "INDO_ARYAN", target: "Nepali" },
+    { source: "INDO_ARYAN", target: "Sinhala" },
+    { source: "INDO_ARYAN", target: "Romani" },
+    { source: "INDO_ARYAN", target: "Assamese" },
+    { source: "INDO_ARYAN", target: "Odia" },
+    { source: "INDO_ARYAN", target: "Sindhi" },
+    { source: "Sinhala", target: "Dhivehi" },
+    { source: "DARDIC", target: "Kashmiri" },
+    { source: "DARDIC", target: "Shina" },
+    { source: "DARDIC", target: "Khowar" },
+
+    // Iranian
+    { source: "IRANIAN", target: "Avestan" },
+    { source: "IRANIAN", target: "OldPersian" },
+    { source: "OldPersian", target: "MiddlePersian" },
+    { source: "MiddlePersian", target: "Persian" },
+    { source: "IRANIAN", target: "Pashto" },
+    { source: "IRANIAN", target: "Kurdish" },
+    { source: "IRANIAN", target: "Balochi" },
+    { source: "IRANIAN", target: "Ossetian" },
+    { source: "IRANIAN", target: "Sogdian" },
+
+    // Nuristani
+    { source: "NURISTANI", target: "Kamkata" },
+
+    // Armenian
+    { source: "ARMENIAN", target: "Armenian" },
+
+    // Albanian
+    { source: "ALBANIAN", target: "Albanian" },
+  ]
+};
+
+// ============================================================
+// D3 FORCE GRAPH
+// ============================================================
+
+const width = window.innerWidth;
+const height = window.innerHeight;
+let showLabels = true;
+
+const colorMap = {
+  proto: "#b8860b",
+  extinct: "#cd5c5c",
+  living: "#5cb85c",
+  group: "#5bc0de"
+};
+
+const svg = d3.select("#graph")
+  .append("svg")
+  .attr("viewBox", [0, 0, width, height]);
+
+const g = svg.append("g");
+
+// Zoom
+const zoom = d3.zoom()
+  .scaleExtent([0.15, 5])
+  .on("zoom", (event) => g.attr("transform", event.transform));
+svg.call(zoom);
+
+function resetZoom() {
+  svg.transition().duration(750).call(zoom.transform, d3.zoomIdentity.translate(width/2, height/2).scale(0.6));
+}
+
+function toggleLabels() {
+  showLabels = !showLabels;
+  g.selectAll(".node text").attr("display", showLabels ? null : "none");
+}
+
+// Build simulation
+const simulation = d3.forceSimulation(languageData.nodes)
+  .force("link", d3.forceLink(languageData.links).id(d => d.id).distance(d => {
+    const src = languageData.nodes.find(n => n.id === (d.source.id || d.source));
+    return src && src.size > 14 ? 120 : 70;
+  }).strength(0.8))
+  .force("charge", d3.forceManyBody().strength(d => -d.size * 30 - 100))
+  .force("center", d3.forceCenter(width / 2, height / 2))
+  .force("collision", d3.forceCollide().radius(d => d.size + 8))
+  .force("x", d3.forceX(width / 2).strength(0.03))
+  .force("y", d3.forceY(height / 2).strength(0.03));
+
+// Links
+const link = g.append("g")
+  .selectAll("line")
+  .data(languageData.links)
+  .join("line")
+  .attr("class", "link")
+  .attr("stroke", "#334")
+  .attr("stroke-width", 1.2);
+
+// Nodes
+const node = g.append("g")
+  .selectAll("g")
+  .data(languageData.nodes)
+  .join("g")
+  .attr("class", "node")
+  .call(d3.drag()
+    .on("start", dragstarted)
+    .on("drag", dragged)
+    .on("end", dragended))
+  .on("click", (event, d) => showInfo(d));
+
+node.append("circle")
+  .attr("r", d => d.size)
+  .attr("fill", d => colorMap[d.status])
+  .attr("stroke", d => d3.color(colorMap[d.status]).brighter(0.8))
+  .attr("opacity", 0.85);
+
+node.append("text")
+  .text(d => d.name)
+  .attr("dx", d => d.size + 4)
+  .attr("dy", "0.35em")
+  .attr("fill", "#ddd")
+  .attr("font-size", d => Math.max(9, Math.min(13, d.size * 0.9)));
+
+// Simulation tick
+simulation.on("tick", () => {
+  link
+    .attr("x1", d => d.source.x)
+    .attr("y1", d => d.source.y)
+    .attr("x2", d => d.target.x)
+    .attr("y2", d => d.target.y);
+  node.attr("transform", d => `translate(${d.x},${d.y})`);
+});
+
+// Drag
+function dragstarted(event, d) {
+  if (!event.active) simulation.alphaTarget(0.3).restart();
+  d.fx = d.x; d.fy = d.y;
+}
+function dragged(event, d) { d.fx = event.x; d.fy = event.y; }
+function dragended(event, d) {
+  if (!event.active) simulation.alphaTarget(0);
+  d.fx = null; d.fy = null;
+}
+
+// Info panel
+function showInfo(d) {
+  const panel = document.getElementById("info-panel");
+  document.getElementById("info-name").textContent = d.name;
+  const statusEl = document.getElementById("info-status");
+  statusEl.textContent = d.status === "proto" ? "RECONSTRUCTED (PROTO-LANGUAGE)" :
+    d.status === "extinct" ? "EXTINCT / DEAD" :
+    d.status === "living" ? "LIVING LANGUAGE" : "LANGUAGE GROUP / BRANCH";
+  statusEl.style.color = colorMap[d.status];
+  document.getElementById("info-detail").textContent = d.detail || "";
+  document.getElementById("info-speakers").textContent = d.speakers ? `Speakers: ${d.speakers}` : "";
+  panel.style.display = "block";
+}
+
+// Search
+const searchInput = document.getElementById("search-input");
+searchInput.addEventListener("input", () => {
+  const q = searchInput.value.toLowerCase();
+  node.select("circle")
+    .attr("opacity", d => !q || d.name.toLowerCase().includes(q) ? 0.85 : 0.15)
+    .attr("r", d => (!q || d.name.toLowerCase().includes(q)) ? d.size : d.size * 0.6);
+  node.select("text")
+    .attr("opacity", d => !q || d.name.toLowerCase().includes(q) ? 1 : 0.15);
+  link.attr("stroke-opacity", d => {
+    if (!q) return 0.4;
+    const sn = (d.source.name || "").toLowerCase();
+    const tn = (d.target.name || "").toLowerCase();
+    return sn.includes(q) || tn.includes(q) ? 0.6 : 0.05;
+  });
+});
+
+// Initial zoom to fit
+setTimeout(() => {
+  svg.call(zoom.transform, d3.zoomIdentity.translate(width * 0.1, height * 0.15).scale(0.55));
+}, 500);
+</script>
+</body>
+</html>
